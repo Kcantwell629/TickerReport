@@ -12,7 +12,7 @@ import { useAppState } from '../context/AppStateContext';
 type Props = NativeStackScreenProps<RootStackParamList, 'Settings'>;
 
 export default function SettingsScreen({ navigation }: Props) {
-  const { apiKey, setApiKey, aaaYieldPct, setAaaYieldPct, clearRecentTickers } = useAppState();
+  const { apiKey, setApiKey, aaaYieldPct, setAaaYieldPct, clearRecentTickers, resetOnboarding } = useAppState();
   const [draftKey, setDraftKey] = useState(apiKey);
   const [draftYield, setDraftYield] = useState(String(aaaYieldPct));
   const [saved, setSaved] = useState(false);
@@ -75,7 +75,21 @@ export default function SettingsScreen({ navigation }: Props) {
             />
           </SectionCard>
 
-          <PrimaryButton label={saved ? 'SAVED ✓' : 'SAVE SETTINGS'} onPress={save} />
+          <PrimaryButton label={saved ? 'SAVED ✓' : 'SAVE SETTINGS'} onPress={save} style={{ marginBottom: spacing(4) }} />
+
+          <SectionCard eyebrow="Help" title="Walkthrough">
+            <Text style={styles.body}>
+              Replay the intro and the guided tour of a report. Your key, notes and saved assessments aren’t touched.
+            </Text>
+            <PrimaryButton
+              label="REPLAY WALKTHROUGH"
+              variant="ghost"
+              onPress={async () => {
+                await resetOnboarding();
+                navigation.navigate('Onboarding');
+              }}
+            />
+          </SectionCard>
 
           <SectionCard eyebrow="Data" title="Local History" >
             <Text style={styles.body}>Clear the recent-ticker shortcuts shown on the home screen.</Text>

@@ -14,13 +14,14 @@ import {
 } from '@expo-google-fonts/space-grotesk';
 import { JetBrainsMono_500Medium, JetBrainsMono_700Bold } from '@expo-google-fonts/jetbrains-mono';
 
-import { AppStateProvider } from './src/context/AppStateContext';
+import { AppStateProvider, useAppState } from './src/context/AppStateContext';
 import { colors } from './src/theme/theme';
 import type { RootStackParamList } from './src/navigation/types';
 import HomeScreen from './src/screens/HomeScreen';
 import ReportScreen from './src/screens/ReportScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import PlaybookScreen from './src/screens/PlaybookScreen';
+import OnboardingScreen from './src/screens/OnboardingScreen';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -37,6 +38,28 @@ const navTheme = {
     primary: colors.teal,
   },
 };
+
+// Chooses the first screen once saved state has loaded: new users start in the walkthrough, everyone else
+// (including anyone upgrading with a key already saved) goes straight to Home.
+function Root() {
+  const { loaded, onboarding } = useAppState();
+  if (!loaded) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+  return (
+    <NavigationContainer theme={navTheme}>
+      <StatusBar style="light" />
+      <Stack.Navigator
+        initialRouteName={onboarding.completed ? 'Home' : 'Onboarding'}
+        screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}
+      >
+        <Stack.Screen name="Onboarding" component={OnboardingScreen} options={{ gestureEnabled: false, animation: 'fade' }} />
+        <Stack.Screen name="Home" component={HomeScreen} />
+        <Stack.Screen name="Report" component={ReportScreen} />
+        <Stack.Screen name="Settings" component={SettingsScreen} />
+        <Stack.Screen name="Playbook" component={PlaybookScreen} />
+      </Stack.Navigator>
+    </NavigationContainer>
+  );
+}
 
 export default function App() {
   const [fontsLoaded] = useFonts({
@@ -62,15 +85,7 @@ export default function App() {
     <View style={{ flex: 1, backgroundColor: colors.bg }} onLayout={onLayoutRootView}>
       <SafeAreaProvider>
         <AppStateProvider>
-          <NavigationContainer theme={navTheme}>
-            <StatusBar style="light" />
-            <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
-              <Stack.Screen name="Home" component={HomeScreen} />
-              <Stack.Screen name="Report" component={ReportScreen} />
-              <Stack.Screen name="Settings" component={SettingsScreen} />
-              <Stack.Screen name="Playbook" component={PlaybookScreen} />
-            </Stack.Navigator>
-          </NavigationContainer>
+          <Root />
         </AppStateProvider>
       </SafeAreaProvider>
     </View>

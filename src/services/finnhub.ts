@@ -58,6 +58,15 @@ export function shortExchange(name: string): string {
   return name.length > 14 ? name.slice(0, 14).trim() : name;
 }
 
+/**
+ * Check a pasted key against Finnhub with one cheap quote call, so the walkthrough can say "works" or "doesn't
+ * work" right away instead of the user finding out on their first report. Resolves on success and throws a
+ * FinnhubError with a readable message (bad key, rate limit, offline) otherwise.
+ */
+export async function validateApiKey(apiKey: string): Promise<void> {
+  await fhGet<Record<string, unknown>>('/quote', { symbol: 'AAPL' }, apiKey);
+}
+
 export interface Profile {
   name: string;
   exchange: string;

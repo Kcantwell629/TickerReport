@@ -24,6 +24,7 @@ import { FlagCard } from '../components/FlagCard';
 import { ValueBar } from '../components/ValueBar';
 import { DonutRing } from '../components/DonutRing';
 import { SegmentedPicker } from '../components/SegmentedPicker';
+import { PulseRing, TourCard } from '../components/TourCard';
 import { colors, fonts, radius, spacing } from '../theme/theme';
 import { useAppState } from '../context/AppStateContext';
 import { useTickerReport } from '../hooks/useTickerReport';
@@ -42,7 +43,9 @@ import {
   suggestLifecycleStage,
   suggestMoatRows,
   isDefaultMoatRows,
+  LIFECYCLE_STAGES,
 } from '../services/playbook';
+import { TourTargetId, buildTourSteps } from '../services/onboarding';
 import { Assessment, loadAssessment, saveAssessment } from '../services/reportStorage';
 import { formatCompactUsd, formatPct, formatUsd, formatX } from '../utils/format';
 
@@ -52,7 +55,7 @@ const RATINGS = ['BUY', 'HOLD', 'SELL'] as const;
 
 export default function ReportScreen({ route, navigation }: Props) {
   const { symbol } = route.params;
-  const { apiKey, aaaYieldPct, pushRecentTicker } = useAppState();
+  const { apiKey, aaaYieldPct, pushRecentTicker, onboarding, completeReportTour } = useAppState();
   const { loading, error, data, run } = useTickerReport(symbol, apiKey);
   const [assessment, setAssessment] = useState<Assessment | null>(null);
   // Set once we know which parts of this ticker's assessment are still untouched, so the
@@ -200,7 +203,7 @@ export default function ReportScreen({ route, navigation }: Props) {
     }
   }, [assessment, autoHeadline]);
 
-  const fitScore = useMemo(() => {
+  const fitStats = useMemo(() => {
     if (!data) return null;
     let passing = 0;
     let counted = 0;
@@ -211,8 +214,51 @@ export default function ReportScreen({ route, navigation }: Props) {
       counted += 1;
       if (grade === 'PASS' || grade === 'STRONG' || grade === 'OK') passing += 1;
     }
-    return counted > 0 ? passing / counted : null;
+    return { passing, counted, fit: counted > 0 ? passing / counted : null };
   }, [data]);
+  const fitScore = fitStats ? fitStats.fit : null;
+
+  // ---- guided tour: runs once on the user's first real report (or on demand from the ? button) ----
+  const scrollRef = useRef<ScrollView>(null);
+  const sectionY = useRef<Partial<Record<TourTargetId, number>>>({});
+  const [tourStep, setTourStep] = useState<number | null>(null);
+  const tourSteps = useMemo(() => {
+    if (!data || !assessment || !fitStats) return [];
+    return buildTourSteps({
+      symbol: data.symbol,
+      fit: fitStats.fit,
+      passing: fitStats.passing,
+      counted: fitStats.counted,
+      flagCount: flags.length,
+      flagsNeedingAttention: flags.filter((f) => f.severity === 'WATCH' || f.severity === 'FAIL').length,
+      hasGraham: !!graham,
+      priceVsIntrinsic: graham?.priceVsIntrinsic ?? null,
+      stageName: LIFECYCLE_STAGES.find((s) => s.id === assessment.stageId)?.label ?? 'Operating Leverage',
+      moatWidth: moatHeadline as 'WIDE' | 'NARROW' | 'NONE',
+    });
+  }, [data, assessment, fitStats, flags, graham, moatHeadline]);
+  const activeTarget: TourTargetId | null = tourStep !== null ? tourSteps[tourStep]?.target ?? null : null;
+
+  useEffect(() => {
+    if (tourStep !== null || tourSteps.length === 0) return;
+    if (!onboarding.completed || onboarding.reportTourDone) return;
+    const t = setTimeout(() => setTourStep(0), 1000); // let the report settle before the first prompt
+    return () => clearTimeout(t);
+  }, [tourSteps.length, onboarding.completed, onboarding.reportTourDone, tourStep]);
+
+  useEffect(() => {
+    if (!activeTarget) return;
+    const y = sectionY.current[activeTarget];
+    if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
+  }, [activeTarget]);
+
+  const endTour = () => {
+    setTourStep(null);
+    completeReportTour();
+  };
+  const setY = (id: TourTargetId, y: number) => {
+    sectionY.current[id] = y;
+  };
 
   return (
     <ScreenBackground>
@@ -222,12 +268,17 @@ export default function ReportScreen({ route, navigation }: Props) {
             <Text style={styles.backText}>‹</Text>
           </Pressable>
           <Text style={styles.navTitle}>{symbol}</Text>
-          <Pressable onPress={onShare} disabled={!data} style={styles.backBtn}>
-            <Text style={[styles.backText, { fontSize: 16 }]}>⇪</Text>
-          </Pressable>
+          <View style={styles.navRight}>
+            <Pressable onPress={() => tourSteps.length > 0 && setTourStep(0)} disabled={tourSteps.length === 0} style={styles.backBtn} accessibilityLabel="Guided tour">
+              <Text style={[styles.backText, { fontSize: 16, marginTop: 0 }]}>?</Text>
+            </Pressable>
+            <Pressable onPress={onShare} disabled={!data} style={styles.backBtn}>
+              <Text style={[styles.backText, { fontSize: 16 }]}>⇪</Text>
+            </Pressable>
+          </View>
         </View>
 
-        <ScrollView contentContainerStyle={styles.scroll}>
+        <ScrollView ref={scrollRef} contentContainerStyle={[styles.scroll, tourStep !== null && { paddingBottom: 300 }]}>
           {loading && (
             <View style={styles.centerBox}>
               <ActivityIndicator color={colors.teal} size="large" />
@@ -251,6 +302,7 @@ export default function ReportScreen({ route, navigation }: Props) {
 
           {!loading && !error && data && assessment && (
             <>
+              <TourTarget id="cover" active={activeTarget} onY={setY}>
               {/* COVER */}
               <View style={styles.cover}>
                 <Text style={styles.eyebrow}>EQUITY RESEARCH BRIEF · PREPARED PER THE INVESTING PLAYBOOK</Text>
@@ -300,6 +352,8 @@ export default function ReportScreen({ route, navigation }: Props) {
                 </View>
               </View>
 
+              </TourTarget>
+
               {/* VITAL SIGNS */}
               <SectionCard eyebrow="Ref.B — Vital Signs" title="Company Snapshot">
                 <View style={styles.tileGrid}>
@@ -317,6 +371,7 @@ export default function ReportScreen({ route, navigation }: Props) {
                 <Text style={styles.paragraph}>{data.description || 'No description available from the data provider.'}</Text>
               </SectionCard>
 
+              <TourTarget id="lifecycle" active={activeTarget} onY={setY}>
               {/* LIFECYCLE */}
               <SectionCard
                 eyebrow="Playbook §7"
@@ -354,6 +409,9 @@ export default function ReportScreen({ route, navigation }: Props) {
                 ))}
               </SectionCard>
 
+              </TourTarget>
+
+              <TourTarget id="scorecard" active={activeTarget} onY={setY}>
               {/* SCORECARD */}
               <SectionCard eyebrow="Playbook §2-3" title="The Scorecard">
                 <Text style={styles.helperText}>Filled bar = reading · tick = Playbook target.</Text>
@@ -382,6 +440,9 @@ export default function ReportScreen({ route, navigation }: Props) {
                 })}
               </SectionCard>
 
+              </TourTarget>
+
+              <TourTarget id="flags" active={activeTarget} onY={setY}>
               {/* FLAGS */}
               <SectionCard eyebrow="Playbook §5" title="Quality-of-Earnings Flags">
                 <View style={styles.flagGrid}>
@@ -392,6 +453,9 @@ export default function ReportScreen({ route, navigation }: Props) {
                 </View>
               </SectionCard>
 
+              </TourTarget>
+
+              <TourTarget id="graham" active={activeTarget} onY={setY}>
               {/* VALUATION */}
               <SectionCard eyebrow="Playbook §4" title="Intrinsic Value & Margin of Safety">
                 <Text style={styles.helperText}>V = EPS × (8.5 + 2g) × 4.4 ÷ Y  ·  Buy below S = V × 0.65</Text>
@@ -411,6 +475,8 @@ export default function ReportScreen({ route, navigation }: Props) {
                   <Text style={styles.helperText}>No positive EPS available — Graham formula needs a positive trailing EPS.</Text>
                 )}
               </SectionCard>
+
+              </TourTarget>
 
               {/* THESIS */}
               <SectionCard eyebrow="Fig.03 — Synthesis" title="Bull Case / Bear Case">
@@ -446,6 +512,7 @@ export default function ReportScreen({ route, navigation }: Props) {
                 />
               </SectionCard>
 
+              <TourTarget id="verdict" active={activeTarget} onY={setY}>
               {/* SYNTHESIS */}
               <SectionCard
                 eyebrow="Analyst's Synthesis"
@@ -471,6 +538,8 @@ export default function ReportScreen({ route, navigation }: Props) {
                 </View>
               </SectionCard>
 
+              </TourTarget>
+
               <Text style={styles.disclaimer}>
                 Informational and educational only — not investment, financial, tax, or legal advice. Figures are
                 sourced from third-party data and may be delayed, estimated, or wrong. Playbook targets are
@@ -479,10 +548,35 @@ export default function ReportScreen({ route, navigation }: Props) {
             </>
           )}
         </ScrollView>
+
+        {tourStep !== null && tourSteps[tourStep] && (
+          <TourCard
+            title={tourSteps[tourStep].title}
+            body={tourSteps[tourStep].body}
+            index={tourStep}
+            total={tourSteps.length}
+            onNext={() => (tourStep >= tourSteps.length - 1 ? endTour() : setTourStep(tourStep + 1))}
+            onBack={() => setTourStep(Math.max(0, tourStep - 1))}
+            onSkip={endTour}
+          />
+        )}
       </SafeAreaView>
     </ScreenBackground>
   );
 }
+
+/** Marks a section as a stop on the guided tour: records where it sits and outlines it while it is the active stop. */
+const TourTarget: React.FC<{
+  id: TourTargetId;
+  active: TourTargetId | null;
+  onY: (id: TourTargetId, y: number) => void;
+  children: React.ReactNode;
+}> = ({ id, active, onY, children }) => (
+  <View onLayout={(e) => onY(id, e.nativeEvent.layout.y)}>
+    {children}
+    {active === id && <PulseRing bottomInset={spacing(4)} />}
+  </View>
+);
 
 const ScenarioTile: React.FC<{ label: string; sub: string; value: number; highlight?: boolean }> = ({ label, sub, value, highlight }) => (
   <View style={[styles.scenarioTile, highlight && styles.scenarioTileActive]}>
@@ -511,6 +605,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  navRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   backText: { fontSize: 20, color: colors.textSecondary, marginTop: -2 },
   navTitle: { fontFamily: fonts.mono, fontSize: 13, letterSpacing: 1, color: colors.textSecondary },
   scroll: { paddingHorizontal: spacing(5), paddingBottom: spacing(12) },
