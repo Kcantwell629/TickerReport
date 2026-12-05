@@ -8,6 +8,7 @@ import { SectionCard } from '../components/SectionCard';
 import { PrimaryButton } from '../components/PrimaryButton';
 import { colors, fonts, spacing } from '../theme/theme';
 import { useAppState } from '../context/AppStateContext';
+import { shareApp } from '../services/shareApp';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Settings'>;
 
@@ -89,6 +90,13 @@ export default function SettingsScreen({ navigation }: Props) {
                 navigation.navigate('Onboarding');
               }}
             />
+          </SectionCard>
+
+          <SectionCard eyebrow="Spread the Word" title="Share App">
+            <Text style={styles.body}>
+              Send a friend a short description of Ticker Report and the download link. Your key and reports aren’t included.
+            </Text>
+            <PrimaryButton label="SHARE APP" variant="ghost" onPress={shareApp} />
           </SectionCard>
 
           <SectionCard eyebrow="Data" title="Local History" >
